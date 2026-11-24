@@ -25,7 +25,34 @@ class ApiClient {
         }
         handler.next(options);
       },
+      onError: (error, handler) async {
+        final retried = await _retryWithFreshToken(error);
+        if (retried != null) return handler.resolve(retried);
+        handler.next(error);
+      },
     ));
+  }
+
+  /// 401 → 세션 새로 고침 후 1번 재시도 (새 창·오래 둔 탭: 만료 토큰)
+  /// 새로 고침 실패 (로그인 만료) → 로그아웃 → 라우터가 시작 화면으로
+  Future<Response?> _retryWithFreshToken(DioException error) async {
+    final request = error.requestOptions;
+    if (error.response?.statusCode != 401 || request.extra['retried'] == true) return null;
+    if (Env.supabaseUrl.isEmpty) return null;
+    final auth = Supabase.instance.client.auth;
+    if (auth.currentSession == null) return null;
+    try {
+      final token = (await auth.refreshSession()).session?.accessToken;
+      if (token == null) return null;
+      request.headers['Authorization'] = 'Bearer $token';
+      request.extra['retried'] = true;
+      return await _dio.fetch(request);
+    } on AuthException {
+      await auth.signOut();
+      return null;
+    } on DioException {
+      return null;
+    }
   }
 
   final Dio _dio;

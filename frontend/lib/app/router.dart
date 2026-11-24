@@ -1,4 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/auth/auth_api.dart';
 
 import '../features/family/screens/family_screen.dart';
 import '../features/home/screens/home_screen.dart';
@@ -26,6 +32,9 @@ import 'main_shell.dart';
 GoRouter createAppRouter() => GoRouter(
   // 시작: 저장된 로그인 확인 → 시작하기 또는 다음 단계
   initialLocation: '/',
+  // 로그아웃·세션 만료 → 다시 검사
+  refreshListenable: AuthApi.configured ? _AuthRefresh(Supabase.instance.client.auth.onAuthStateChange) : null,
+  redirect: _requireSession,
   routes: [
     GoRoute(
       path: '/',
@@ -99,6 +108,30 @@ GoRouter createAppRouter() => GoRouter(
     ),
   ],
 );
+
+/// 세션 없이 안쪽 화면 (링크 복사·새 창·세션 만료) → 시작 화면 (로그인 확인 → /login)
+/// - 시작·로그인 화면은 그대로
+/// - Supabase 설정 없음 (테스트·화면 확인) → 검사 X
+String? _requireSession(BuildContext context, GoRouterState state) {
+  if (!AuthApi.configured) return null;
+  final path = state.matchedLocation;
+  if (path == '/' || path.startsWith('/login')) return null;
+  return Supabase.instance.client.auth.currentSession == null ? '/' : null;
+}
+
+class _AuthRefresh extends ChangeNotifier {
+  _AuthRefresh(Stream<AuthState> changes) {
+    _sub = changes.listen((_) => notifyListeners());
+  }
+
+  late final StreamSubscription<AuthState> _sub;
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+}
 
 StatefulShellBranch _tab(String path, String title) => StatefulShellBranch(
       routes: [

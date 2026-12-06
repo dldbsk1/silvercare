@@ -28,7 +28,7 @@ class InitSetupScreen extends StatefulWidget {
 
 class _InitSetupScreenState extends State<InitSetupScreen> {
   static const _custom = '직접입력';
-  static const _nicknames = ['엄마', '아버지', _custom];
+  static const _nicknames = ['어머니', '아버지', _custom];
   static const _ageBands = {'60s': '60대', '70s': '70대', '80s': '80대', '90s+': '90대 이상'};
   static const _applyStages = {
     'before': '신청 전',

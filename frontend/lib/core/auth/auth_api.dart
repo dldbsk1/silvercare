@@ -63,22 +63,28 @@ class AuthApi {
 
   /// 카카오 로그인 화면 열기. 로그인 완료는 [signedIn] 으로 (앱 복귀 뒤)
   /// 반환: 브라우저 열림 여부
-  Future<bool> signInWithKakao() async {
+  Future<bool> signInWithKakao() =>
+      _signInWithOAuth(OAuthProvider.kakao, '카카오');
+
+  Future<bool> signInWithGoogle() =>
+      _signInWithOAuth(OAuthProvider.google, '구글');
+
+  Future<bool> _signInWithOAuth(OAuthProvider provider, String name) async {
     _ensureConfigured();
     if (!supportsKakao) {
       throw ApiException(
         statusCode: 0,
         code: 'UNSUPPORTED_PLATFORM',
-        message: '카카오 로그인은 휴대폰 앱에서만 돼요.',
+        message: '$name 로그인은 웹과 휴대폰 앱에서 지원해요.',
       );
     }
     try {
       return await _auth.signInWithOAuth(
-        OAuthProvider.kakao,
+        provider,
         redirectTo: kIsWeb ? '${Uri.base.origin}/' : Env.authRedirect,
       );
     } on AuthException catch (e) {
-      throw _oauthError(e);
+      throw _oauthError(e, name);
     }
   }
 
@@ -87,15 +93,15 @@ class AuthApi {
       .where((state) => state.event == AuthChangeEvent.signedIn)
       .map((_) {})
       .handleError(
-        (Object e) => throw e is AuthException ? _oauthError(e) : _oauthError(null),
+        (Object e) => throw _oauthError(e is AuthException ? e : null, '소셜'),
       );
 
-  ApiException _oauthError(AuthException? e) {
+  ApiException _oauthError(AuthException? e, String name) {
     if (e != null) debugPrint('Supabase OAuth 오류: ${e.statusCode} ${e.code} ${e.message}');
     final code = e?.code ?? '';
     final message = code == 'provider_disabled' || code == 'validation_failed'
-        ? '지금은 카카오 로그인이 꺼져 있어요.'
-        : '카카오 로그인을 하지 못했어요. 다시 시도해 주세요.';
+        ? '지금은 $name 로그인이 꺼져 있어요.'
+        : '$name 로그인을 하지 못했어요. 다시 시도해 주세요.';
     return ApiException(
       statusCode: int.tryParse(e?.statusCode ?? '') ?? 0,
       code: code.isEmpty ? 'OAUTH_ERROR' : code,

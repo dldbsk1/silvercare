@@ -104,7 +104,7 @@ void main() {
 
     expect(find.text('김철수'), findsOneWidget);
 
-    await tapText(tester, '엄마');
+    await tapText(tester, '어머니');
     await tapText(tester, '70대');
     await tapText(tester, '70대');
     await tapText(tester, '신청 전');
@@ -114,7 +114,7 @@ void main() {
 
     expect(setup.names, isEmpty);
     expect(setup.parents.single['age_band'], isNull);
-    expect(setup.parents.single['nickname'], '엄마');
+    expect(setup.parents.single['nickname'], '어머니');
     expect(setup.parents.single['cohabiting'], isTrue);
   });
 }

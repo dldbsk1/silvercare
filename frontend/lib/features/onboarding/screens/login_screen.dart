@@ -10,14 +10,12 @@ import '../../../core/auth/auth_api.dart';
 /// SCR_A_000 시작하기 (A-ON-001)
 ///
 /// Figma 기준 390×844 → 고정 좌표 대신 화면 크기에 맞춰 배치
-/// - 위: 로고 + 문구 / 아래: 로그인 버튼 4개 (간격 8, 좌우 24)
+/// - 위: 로고 + 문구 / 아래: 로그인 버튼 (간격 8, 좌우 24)
 /// - 배경 원형 번짐 2개는 맨 뒤 (Figma에서는 버튼 위에 덮여 있었음 → 버튼 눌림 막지 않게)
 ///
-/// 카카오 → 카카오 로그인 웹 (카카오톡 앱 로그인 선택 가능) → 앱 복귀 → GET /auth/me → 다음 단계
+/// 카카오·구글 → 브라우저 로그인 → 앱 복귀 → GET /auth/me → 다음 단계
 ///   데스크톱: 안내만 (딥링크 복귀 X)
-/// 휴대폰 번호 → /onboarding/phone (Supabase 문자 인증)
-/// 이메일 (개발용) → /login/email
-/// TODO(로그인): 구글 (Supabase OAuth) · 네이버 (Supabase 기본 공급자 X → 별도 OIDC)
+/// 네이버·휴대폰 번호·이메일 로그인 버튼은 임시 숨김
 ///
 /// 브랜드 로고 (각 사 로그인 버튼 가이드)
 ///   카카오: 검정 말풍선 심볼 (#000000), 배경 #FEE500
@@ -37,9 +35,9 @@ class _LoginScreenState extends State<LoginScreen> {
   late final AuthApi _auth = widget.authApi ?? AuthApi();
   StreamSubscription<void>? _signedInSub;
 
-  /// 카카오 로그인 진행 중 (브라우저 → 앱 복귀 기다림)
+  /// 소셜 로그인 진행 중 (브라우저 → 앱 복귀 기다림)
   /// 휴대폰·이메일 로그인 완료 이벤트는 그 화면이 처리 → 여기선 무시
-  bool _waitingKakao = false;
+  bool _waitingForOAuth = false;
   bool _launching = false;
 
   @override
@@ -48,7 +46,9 @@ class _LoginScreenState extends State<LoginScreen> {
     if (AuthApi.configured || widget.authApi != null) {
       _signedInSub = _auth.signedIn.listen(
         (_) => _onSignedIn(),
-        onError: (Object e) => _onKakaoError(e is ApiException ? e.message : '카카오 로그인을 하지 못했어요.'),
+        onError: (Object e) => _onOAuthError(
+          e is ApiException ? e.message : '소셜 로그인을 하지 못했어요.',
+        ),
       );
     }
   }
@@ -65,28 +65,27 @@ class _LoginScreenState extends State<LoginScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _comingSoon(String method) => _toast('$method 로그인은 준비 중이에요.');
+  // void _comingSoon(String method) => _toast('$method 로그인은 준비 중이에요.');
 
-  Future<void> _loginKakao() async {
+  Future<void> _loginWithOAuth(String name, Future<bool> Function() launch) async {
     if (!AuthApi.supportsKakao && widget.authApi == null) {
-      _toast('카카오 로그인은 휴대폰 앱에서만 돼요. 이 기기에서는 이메일로 시작해 주세요.');
+      _toast('$name 로그인은 웹과 휴대폰 앱에서 지원해요.');
       return;
     }
     setState(() => _launching = true);
+    _waitingForOAuth = true;
     try {
-      _waitingKakao = await _auth.signInWithKakao();
-      if (!_waitingKakao && mounted) _toast('카카오 로그인 화면을 열지 못했어요.');
+      if (!await launch()) _onOAuthError('$name 로그인 화면을 열지 못했어요.');
     } on ApiException catch (e) {
-      _waitingKakao = false;
-      if (mounted) _toast(e.message);
+      _onOAuthError(e.message);
     } finally {
       if (mounted) setState(() => _launching = false);
     }
   }
 
   Future<void> _onSignedIn() async {
-    if (!_waitingKakao || !mounted) return;
-    _waitingKakao = false;
+    if (!_waitingForOAuth || !mounted) return;
+    _waitingForOAuth = false;
     try {
       final me = await _auth.fetchMe();
       if (mounted) context.go(me.nextRoute);
@@ -95,9 +94,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _onKakaoError(String message) {
-    if (!_waitingKakao || !mounted) return;
-    _waitingKakao = false;
+  void _onOAuthError(String message) {
+    if (!_waitingForOAuth || !mounted) return;
+    _waitingForOAuth = false;
     _toast(message);
   }
 
@@ -109,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const _BackgroundGlow(),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -133,15 +132,20 @@ class _LoginScreenState extends State<LoginScreen> {
                       size: Size(20, 18),
                       painter: _KakaoSymbol(),
                     ),
-                    onPressed: _launching ? null : _loginKakao,
+                    onPressed: _launching
+                        ? null
+                        : () => _loginWithOAuth('카카오', _auth.signInWithKakao),
                   ),
                   const SizedBox(height: 8),
                   _LoginButton(
                     label: '구글로 시작하기',
                     color: Colors.white,
                     icon: const _BrandLogo('google_logo.png'),
-                    onPressed: () => _comingSoon('구글'),
+                    onPressed: _launching
+                        ? null
+                        : () => _loginWithOAuth('구글', _auth.signInWithGoogle),
                   ),
+                  /*
                   const SizedBox(height: 8),
                   _LoginButton(
                     label: '네이버로 시작하기',
@@ -165,6 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: const Text('이메일로 시작하기'),
                   ),
+                  */
                 ],
               ),
             ),
@@ -289,6 +294,7 @@ class _KakaoSymbol extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+/*
 /// 네이버 심볼: 흰색 N (세로 막대 2개 + 대각선)
 class _NaverSymbol extends CustomPainter {
   const _NaverSymbol();
@@ -317,6 +323,8 @@ class _NaverSymbol extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
+
+*/
 
 /// 배경 원형 번짐 2개 (Figma: 720px 원, 위 오른쪽 · 아래 왼쪽)
 class _BackgroundGlow extends StatelessWidget {

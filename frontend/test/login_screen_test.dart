@@ -9,7 +9,7 @@ import 'package:silvercare/core/auth/auth_api.dart';
 import 'package:silvercare/core/auth/me.dart';
 import 'package:silvercare/features/onboarding/screens/login_screen.dart';
 
-/// Supabase 대신: 카카오 화면 열기 기록 + 로그인 완료 이벤트 직접 보냄
+/// Supabase 대신 로그인 화면 열기를 기록하고 완료 이벤트를 보냄
 class FakeAuthApi extends AuthApi {
   FakeAuthApi({this.launchError, this.opens = true});
 
@@ -17,11 +17,18 @@ class FakeAuthApi extends AuthApi {
   final bool opens;
   final events = StreamController<void>.broadcast();
   int kakaoCalls = 0;
+  int googleCalls = 0;
 
   @override
   Future<bool> signInWithKakao() async {
     kakaoCalls++;
     if (launchError != null) throw launchError!;
+    return opens;
+  }
+
+  @override
+  Future<bool> signInWithGoogle() async {
+    googleCalls++;
     return opens;
   }
 
@@ -45,13 +52,27 @@ Widget app(FakeAuthApi auth) {
     routes: [
       GoRoute(path: '/login', builder: (_, _) => LoginScreen(authApi: auth)),
       GoRoute(path: '/onboarding/consents', builder: (_, _) => const Text('동의 화면')),
-      GoRoute(path: '/onboarding/phone', builder: (_, _) => const Text('휴대폰 화면')),
     ],
   );
   return MaterialApp.router(routerConfig: router);
 }
 
 void main() {
+  testWidgets('구글 로그인 완료 → 다음 단계', (tester) async {
+    final auth = FakeAuthApi();
+    await tester.pumpWidget(app(auth));
+
+    await tester.tap(find.text('구글로 시작하기'));
+    await tester.pumpAndSettle();
+    expect(auth.googleCalls, 1);
+    expect(auth.kakaoCalls, 0);
+    expect(find.text('동의 화면'), findsNothing);
+
+    auth.events.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('동의 화면'), findsOneWidget);
+  });
+
   testWidgets('카카오 → 화면 열기 → 앱 복귀 (로그인 완료) → 다음 단계', (tester) async {
     final auth = FakeAuthApi();
     await tester.pumpWidget(app(auth));
@@ -104,11 +125,13 @@ void main() {
     expect(find.text('동의 화면'), findsNothing);
   });
 
-  testWidgets('휴대폰 번호 → 휴대폰 화면', (tester) async {
+  testWidgets('카카오와 구글 로그인 버튼만 표시', (tester) async {
     await tester.pumpWidget(app(FakeAuthApi()));
 
-    await tester.tap(find.text('휴대폰 번호로 시작하기'));
-    await tester.pumpAndSettle();
-    expect(find.text('휴대폰 화면'), findsOneWidget);
+    expect(find.text('카카오로 시작하기'), findsOneWidget);
+    expect(find.text('구글로 시작하기'), findsOneWidget);
+    expect(find.text('네이버로 시작하기'), findsNothing);
+    expect(find.text('휴대폰 번호로 시작하기'), findsNothing);
+    expect(find.text('이메일로 시작하기'), findsNothing);
   });
 }
